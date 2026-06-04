@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<style>
+  :root {
+    --font-sans: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    --border-radius-md: 12px;
+    --color-text-primary: #1a332a;
+    --color-background-secondary: #e8f5e9;
+  }
+  
+  .game-wrap { 
+    padding: 1.5rem; 
+    font-family: var(--font-sans); 
+    max-width: 600px; 
+    margin: auto; 
+    font-size: 18px; 
+    background-color: #c8e6c9; 
+    border-radius: var(--border-radius-md);
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+  }
+
+  .title-bar { 
+    background: #2e7d32; 
+    color: #fff; 
+    text-align: center; 
+    padding: 15px; 
+    font-size: 20px; 
+    font-weight: 700; 
+    border-radius: var(--border-radius-md) var(--border-radius-md) 0 0; 
+  }
+
+  .subtitle { 
+    text-align: center; 
+    font-size: 16px; 
+    color: #1b5e20; 
+    margin: 10px 0 20px; 
+  }
+
+  .columns { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+  
+  @media (max-width: 600px) {
+    .columns { grid-template-columns: 1fr; gap: 20px; }
+  }
+
+  .col-head { 
+    font-weight: 700; 
+    font-size: 18px; 
+    text-align: center; 
+    padding: 12px; 
+    background: #4caf50; 
+    color: #fff; 
+    border-radius: var(--border-radius-md); 
+    margin-bottom: 12px; 
+  }
+
+  .drag-item {
+    background: #ffffff; 
+    color: #1b5e20;
+    border: 2px solid #81c784; 
+    border-radius: var(--border-radius-md);
+    padding: 15px; margin-bottom: 10px; cursor: grab;
+    font-size: 17px; 
+    text-align: center; user-select: none;
+    transition: all 0.2s;
+  }
+  .drag-item:active { cursor: grabbing; opacity: 0.6; }
+  .drag-item.correct { background: #a5d6a7; color: #08420b; border-color: #2e7d32; cursor: default; }
+
+  .drop-zone {
+    border: 2px dashed #81c784; 
+    border-radius: var(--border-radius-md);
+    padding: 15px; margin-bottom: 10px; min-height: 50px;
+    font-size: 17px; 
+    text-align: center; 
+    color: #2e7d32;
+    background: #e8f5e9;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .drop-zone.over { background: #c8e6c9; border-color: #2e7d32; }
+  .drop-zone.correct { background: #dcedc8; border-color: #2e7d32; color: #1b5e20; font-weight: 700; border-style: solid; }
+  .drop-zone.wrong { background: #ffcdd2; border-color: #c62828; }
+
+  .score-bar { text-align: center; margin-top: 20px; font-size: 18px; font-weight: 700; color: #1b5e20; }
+  .reset-btn { display: block; margin: 20px auto 0; padding: 12px 30px; font-size: 17px; border-radius: var(--border-radius-md); cursor: pointer; background: #2e7d32; color: white; border: none; font-weight: 600; }
+  .label-sub { font-size: 13px; color: #444; display: block; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<div class="game-wrap">
+  <div class="title-bar">WEALTHY FAMILIES OF ITALY</div>
+  <p class="subtitle">Drag the family to the correct city</p>
+
+  <div class="columns">
+    <div>
+      <div class="col-head">Italian Families</div>
+      <div id="drag-pool"></div>
+    </div>
+    <div>
+      <div class="col-head">Cities</div>
+      <div id="drop-pool"></div>
+    </div>
+  </div>
+
+  <div class="score-bar" id="score-bar"></div>
+  <button class="reset-btn" onclick="init()">↺ Reset Game</button>
+</div>
+
+<script>
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+function playSuccessSound() {
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(600, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.1);
+  gain.gain.setValueAtTime(0.1, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.3);
+}
+
+const data = [
+  { family: "Medici", mal: "മെഡിചി", city: "Florence" },
+  { family: "Sforza", mal: "സ്ഫോർസാ", city: "Milan" },
+  { family: "Farnese", mal: "ഫർനീസി", city: "Parma" },
+  { family: "Orsini", mal: "ഓർസിനി", city: "Naples" },
+  { family: "Visconti", mal: "വിസ്കോന്തി", city: "Milan" },
+];
+
+let dragId = null;
+let correct = 0;
+
+function shuffle(arr) {
+  let a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+function init() {
+  correct = 0;
+  document.getElementById('score-bar').textContent = '';
+  const pool = document.getElementById('drag-pool');
+  const drops = document.getElementById('drop-pool');
+  pool.innerHTML = '';
+  drops.innerHTML = '';
+
+  const shuffled = shuffle(data);
+  shuffled.forEach((d, i) => {
+    const el = document.createElement('div');
+    el.className = 'drag-item';
+    el.id = 'drag-' + i;
+    el.draggable = true;
+    el.dataset.family = d.family;
+    el.innerHTML = d.family + ' <span class="label-sub">' + d.mal + '</span>';
+    el.addEventListener('dragstart', e => {
+      dragId = d.family;
+      e.dataTransfer.effectAllowed = 'move';
+      el.style.opacity = '0.4';
+    });
+    el.addEventListener('dragend', () => { el.style.opacity = '1'; });
+    pool.appendChild(el);
+  });
+
+  const cityOrder = shuffle(data);
+  cityOrder.forEach((d) => {
+    const zone = document.createElement('div');
+    zone.className = 'drop-zone';
+    zone.dataset.city = d.city;
+    zone.dataset.correct = d.family;
+    zone.textContent = d.city;
+
+    zone.addEventListener('dragover', e => {
+      e.preventDefault();
+      if (!zone.classList.contains('correct')) zone.classList.add('over');
+    });
+    zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+    zone.addEventListener('drop', e => {
+      e.preventDefault();
+      zone.classList.remove('over');
+      if (zone.classList.contains('correct')) return;
+      if (dragId === zone.dataset.correct) {
+        zone.classList.add('correct');
+        zone.textContent = zone.dataset.correct + ' → ' + d.city;
+        playSuccessSound();
+        const dragEl = document.querySelector('[data-family="' + dragId + '"]');
+        if (dragEl) {
+          dragEl.classList.add('correct');
+          dragEl.draggable = false;
+        }
+        correct++;
+        updateScore();
+      } else {
+        zone.classList.add('wrong');
+        setTimeout(() => zone.classList.remove('wrong'), 600);
+      }
+      dragId = null;
+    });
+    drops.appendChild(zone);
+  });
+}
+
+function updateScore() {
+  const bar = document.getElementById('score-bar');
+  if (correct === data.length) {
+    bar.textContent = '🎉 Excellent! All matched correctly!';
+    bar.style.color = '#1b5e20';
+  } else {
+    bar.textContent = correct + ' / ' + data.length + ' matched';
+  }
+}
+
+init();
+</script>
+</body>
+</html>
